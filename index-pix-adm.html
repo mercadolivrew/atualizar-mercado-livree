@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Configuração de PIX por produto</title>
+<style>
+:root{font-family:Arial,sans-serif;color:#252525;background:#f4f5f7}
+*{box-sizing:border-box}body{margin:0}.top{background:#ffe600;padding:18px 22px;font-weight:700;font-size:20px}
+.wrap{max-width:1050px;margin:28px auto;padding:0 16px}.panel{background:#fff;border-radius:12px;padding:22px;margin-bottom:18px;box-shadow:0 2px 12px #0000000d}
+h1{font-size:24px;margin:0 0 8px}h2{font-size:18px;margin:0 0 16px}.muted{color:#666;font-size:13px;line-height:1.5}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+label{display:block;font-size:13px;font-weight:700;margin-bottom:6px}
+input,select{width:100%;padding:12px;border:1px solid #cfd2d7;border-radius:7px;font-size:15px;background:#fff}
+.field{min-width:0}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+button{border:0;border-radius:7px;padding:12px 17px;font-weight:700;cursor:pointer;background:#3483fa;color:#fff}
+button.secondary{background:#e9edf3;color:#333}button.danger{background:#ffe9e9;color:#a40000}
+.list{display:grid;gap:10px}.item{border:1px solid #e2e5e9;border-radius:9px;padding:14px;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.item strong{display:block;margin-bottom:5px}.item small{color:#666;overflow-wrap:anywhere}.empty{padding:18px;text-align:center;color:#777;background:#f8f9fa;border-radius:8px}
+.note{border-left:4px solid #f0ad00;padding:10px 13px;background:#fff9df;font-size:13px;line-height:1.5}
+#status{margin-top:12px;font-size:13px;color:#176b35}
+@media(max-width:650px){.grid{grid-template-columns:1fr}.item{align-items:flex-start;flex-direction:column}.wrap{margin:16px auto}.panel{padding:17px}}
+</style>
+</head>
+<body>
+<header class="top">Painel ADM · Configuração de PIX</header>
+<main class="wrap">
+  <section class="panel">
+    <h1>PIX por produto</h1>
+    <p class="muted">Cadastre uma chave PIX para cada produto. Se um produto não tiver uma chave individual, poderá usar o PIX padrão da loja.</p>
+  </section>
+
+  <section class="panel">
+    <h2>PIX padrão da loja</h2>
+    <div class="grid">
+      <div class="field"><label for="defaultType">Tipo da chave</label><select id="defaultType"><option value="">Selecione</option><option>CPF/CNPJ</option><option>E-mail</option><option>Telefone</option><option>Chave aleatória</option></select></div>
+      <div class="field"><label for="defaultKey">Chave PIX</label><input id="defaultKey" placeholder="Digite a chave PIX padrão"></div>
+      <div class="field"><label for="defaultHolder">Nome do titular</label><input id="defaultHolder" placeholder="Nome do titular"></div>
+      <div class="field"><label for="defaultBank">Banco (opcional)</label><input id="defaultBank" placeholder="Nome do banco"></div>
+    </div>
+    <div class="actions"><button id="saveDefault">Salvar PIX padrão</button></div>
+  </section>
+
+  <section class="panel">
+    <h2>Adicionar ou editar PIX de um produto</h2>
+    <form id="pixForm">
+      <input type="hidden" id="editId">
+      <div class="grid">
+        <div class="field"><label for="productName">Nome do produto</label><input id="productName" required placeholder="Ex.: Barbie edição especial"></div>
+        <div class="field"><label for="productCode">Identificador do produto</label><input id="productCode" required placeholder="Ex.: barbie-001"></div>
+        <div class="field"><label for="pixType">Tipo da chave</label><select id="pixType" required><option value="">Selecione</option><option>CPF/CNPJ</option><option>E-mail</option><option>Telefone</option><option>Chave aleatória</option></select></div>
+        <div class="field"><label for="pixKey">Chave PIX</label><input id="pixKey" required placeholder="Digite a chave PIX"></div>
+        <div class="field"><label for="holder">Nome do titular</label><input id="holder" required placeholder="Nome do titular"></div>
+        <div class="field"><label for="bank">Banco (opcional)</label><input id="bank" placeholder="Nome do banco"></div>
+      </div>
+      <div class="actions"><button type="submit" id="submitBtn">Adicionar PIX do produto</button><button type="button" class="secondary" id="cancelEdit" hidden>Cancelar edição</button></div>
+    </form>
+    <div id="status" role="status"></div>
+  </section>
+
+  <section class="panel">
+    <h2>PIX cadastrados</h2>
+    <div id="items" class="list"></div>
+    <div class="actions"><button class="secondary" id="exportBtn">Exportar configurações (JSON)</button></div>
+  </section>
+
+  <p class="note"><strong>Importante:</strong> esta é uma página independente de demonstração. Os dados ficam salvos somente neste navegador (localStorage). Para aparecerem no checkout para todos os clientes, será necessário conectar este módulo ao Supabase e integrar a leitura do PIX no checkout principal. Uma chave PIX estática não confirma pagamento automaticamente.</p>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const DB_KEY = 'admin_pix_por_produto_v1';
+  const DEFAULT_KEY = 'admin_pix_padrao_v1';
+  let records = JSON.parse(localStorage.getItem(DB_KEY) || '[]');
+  let defaultPix = JSON.parse(localStorage.getItem(DEFAULT_KEY) || 'null');
+
+  function saveRecords(){ localStorage.setItem(DB_KEY, JSON.stringify(records)); }
+  function showStatus(message){ $('status').textContent = message; }
+  function clearForm(){
+    $('pixForm').reset(); $('editId').value=''; $('submitBtn').textContent='Adicionar PIX do produto';
+    $('cancelEdit').hidden=true;
+  }
+  function escapeHtml(value){
+    return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function render(){
+    const root=$('items');
+    if(!records.length){ root.innerHTML='<div class="empty">Nenhum PIX individual cadastrado ainda.</div>'; return; }
+    root.innerHTML=records.map(r=>`
+      <article class="item">
+        <div><strong>${escapeHtml(r.name)}</strong>
+          <small>Código: ${escapeHtml(r.code)} · ${escapeHtml(r.type)} · ${escapeHtml(r.key)} · Titular: ${escapeHtml(r.holder)}</small>
+        </div>
+        <div class="actions">
+          <button class="secondary" data-edit="${escapeHtml(r.id)}">Editar</button>
+          <button class="danger" data-delete="${escapeHtml(r.id)}">Excluir</button>
+        </div>
+      </article>`).join('');
+    root.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>editRecord(b.dataset.edit)));
+    root.querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',()=>deleteRecord(b.dataset.delete)));
+  }
+  function editRecord(id){
+    const r=records.find(x=>x.id===id); if(!r)return;
+    $('editId').value=r.id; $('productName').value=r.name; $('productCode').value=r.code;
+    $('pixType').value=r.type; $('pixKey').value=r.key; $('holder').value=r.holder; $('bank').value=r.bank||'';
+    $('submitBtn').textContent='Salvar alterações'; $('cancelEdit').hidden=false;
+    $('productName').focus(); showStatus('Editando o PIX deste produto.');
+  }
+  function deleteRecord(id){
+    if(!confirm('Deseja excluir o PIX deste produto?'))return;
+    records=records.filter(x=>x.id!==id); saveRecords(); render(); showStatus('PIX do produto excluído.');
+  }
+  $('pixForm').addEventListener('submit',e=>{
+    e.preventDefault();
+    const id=$('editId').value || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
+    const record={id,name:$('productName').value.trim(),code:$('productCode').value.trim(),type:$('pixType').value,key:$('pixKey').value.trim(),holder:$('holder').value.trim(),bank:$('bank').value.trim()};
+    const index=records.findIndex(x=>x.id===id);
+    if(index>=0) records[index]=record; else records.push(record);
+    saveRecords(); render(); clearForm(); showStatus('Configuração salva neste navegador.');
+  });
+  $('cancelEdit').addEventListener('click',clearForm);
+  $('saveDefault').addEventListener('click',()=>{
+    defaultPix={type:$('defaultType').value,key:$('defaultKey').value.trim(),holder:$('defaultHolder').value.trim(),bank:$('defaultBank').value.trim()};
+    if(!defaultPix.type || !defaultPix.key || !defaultPix.holder){showStatus('Preencha tipo, chave e titular do PIX padrão.');return;}
+    localStorage.setItem(DEFAULT_KEY,JSON.stringify(defaultPix)); showStatus('PIX padrão salvo neste navegador.');
+  });
+  $('exportBtn').addEventListener('click',()=>{
+    const data={defaultPix,products:records};
+    const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob); const a=document.createElement('a');
+    a.href=url;a.download='configuracoes-pix.json';a.click();URL.revokeObjectURL(url);
+  });
+  if(defaultPix){$('defaultType').value=defaultPix.type||'';$('defaultKey').value=defaultPix.key||'';$('defaultHolder').value=defaultPix.holder||'';$('defaultBank').value=defaultPix.bank||'';}
+  render();
+})();
+</script>
+</body>
+</html>
